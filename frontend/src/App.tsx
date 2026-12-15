@@ -4,11 +4,14 @@ import type { FormEvent, PointerEvent, ReactNode } from 'react';
 import type { RankingEntry } from '../../shared/ranking';
 import { compareEntries, RANKING } from '../../shared/ranking';
 import { GAME, LEVELS } from './game/config';
+import { AudioJuego } from './game/audio';
+import type { PreferenciasAudio } from './game/audio';
+import type { CodySprites } from './game/PixelWorld';
 import { Run } from './game/run';
 import type { Input } from './game/run';
+import { CODY_SPRITE_URLS, loadCodySprites } from './game/sprites';
 import { getRanking, rankingIsGlobal, submitScore } from './ranking';
-import { HomeScreen, LoadingScreen } from './screens';
-import spriteUrl from './assets/cody-pixel.png';
+import { ControlesAudio, HomeScreen, LoadingScreen } from './screens';
 
 const number = new Intl.NumberFormat('es-CO');
 const KEY_LEFT = ['KeyA', 'ArrowLeft'];
@@ -90,7 +93,13 @@ function TouchControls({ input }: { input: Input }) {
 }
 
 export default function App() {
-  const [run] = useState(() => new Run());
+  const [audio] = useState(() => new AudioJuego());
+  const [prefsAudio, setPrefsAudio] = useState<PreferenciasAudio>(() => audio.obtenerPreferencias());
+  const [run] = useState(() => {
+    const instancia = new Run();
+    instancia.alSonar = (efecto, racha) => audio.reproducirEfecto(efecto, racha);
+    return instancia;
+  });
   const [input] = useState<Input>({ left: false, right: false, jump: false });
   const [, render] = useState(0);
   const [ranking, showRanking] = useState(false);
@@ -101,13 +110,40 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState<{ next: boolean; error?: string } | null>(null);
-  const [sprite, setSprite] = useState<HTMLImageElement | null>(null);
+  const [sprites, setSprites] = useState<CodySprites | null>(null);
   const now = performance.now();
   const home = run.phase === 'home';
   const completed = run.phase === 'won' || run.phase === 'lost';
   const elapsed = run.elapsed(now);
   const refresh = useCallback(() => render((count) => count + 1), []);
   const resetInput = useCallback(() => { input.left = false; input.right = false; input.jump = false; }, [input]);
+  const alternarMusica = useCallback(() => setPrefsAudio(audio.alternarMusica()), [audio]);
+  const alternarEfectos = useCallback(() => setPrefsAudio(audio.alternarEfectos()), [audio]);
+
+  useEffect(() => {
+    const desbloquearPrimerGesto = () => audio.desbloquear();
+    window.addEventListener('click', desbloquearPrimerGesto, { once: true });
+    window.addEventListener('keydown', desbloquearPrimerGesto, { once: true });
+    return () => {
+      window.removeEventListener('click', desbloquearPrimerGesto);
+      window.removeEventListener('keydown', desbloquearPrimerGesto);
+      audio.destruir();
+    };
+  }, [audio]);
+
+  useEffect(() => {
+    if (loading) {
+      audio.sincronizarMusica(false, 'nivel', run.levelIndex, false);
+      return;
+    }
+    if (home) {
+      audio.sincronizarMusica(true, 'inicio', 0, ranking);
+      return;
+    }
+    const musicaEnPartida = !confirmHome && (run.phase === 'playing' || run.phase === 'quiz' || run.phase === 'feedback');
+    const atenuada = run.phase === 'quiz' || run.phase === 'feedback';
+    audio.sincronizarMusica(musicaEnPartida, 'nivel', run.levelIndex, atenuada);
+  }, [audio, confirmHome, home, loading, prefsAudio.musicaActiva, ranking, run.levelIndex, run.phase]);
 
   const answer = useCallback((index: number) => {
     run.answer(index, performance.now());
@@ -152,17 +188,16 @@ export default function App() {
   }, [answer, confirmHome, input, loading, ranking, resetInput, run]);
 
   async function prepareLevel(next: boolean) {
+    audio.desbloquear();
     resetInput();
     setLoading({ next });
     try {
-      const readySprite = sprite ?? new Image();
-      if (!sprite) readySprite.src = spriteUrl;
-      await Promise.all([
+      const [, readySprites] = await Promise.all([
         loadWorld(),
-        readySprite.decode(),
+        sprites ? Promise.resolve(sprites) : loadCodySprites(),
         new Promise<void>((resolve) => window.setTimeout(resolve, MIN_LOAD_MS)),
       ]);
-      setSprite(readySprite);
+      setSprites(readySprites);
       if (next) run.nextLevel();
       else {
         run.start(performance.now());
@@ -205,12 +240,15 @@ export default function App() {
     error={loading.error} retry={() => { void prepareLevel(loading.next); }} back={goHome} />;
 
   return <>
-    {home ? <HomeScreen start={start} openRanking={() => showRanking(true)} /> : <main className="play-screen" aria-label="Partida de Cody Cloud Jump">
+    {home ? <HomeScreen start={start} openRanking={() => showRanking(true)} audio={prefsAudio} alternarMusica={alternarMusica} alternarEfectos={alternarEfectos} alTocarCody={() => { audio.desbloquear(); audio.reproducirEfecto('moneda', 1); }} /> : <main className="play-screen" aria-label="Partida de Cody Cloud Jump">
       <header className="hud">
-        <button className="button game-back" type="button" onClick={() => {
-          if (completed) goHome();
-          else { resetInput(); setConfirmHome(true); }
-        }}><ArrowLeft size={17} /> Inicio</button>
+        <div className="hud-left">
+          <button className="button game-back" type="button" onClick={() => {
+            if (completed) goHome();
+            else { resetInput(); setConfirmHome(true); }
+          }}><ArrowLeft size={17} /> Inicio</button>
+          <ControlesAudio audio={prefsAudio} alternarMusica={alternarMusica} alternarEfectos={alternarEfectos} compacto />
+        </div>
         <div className="hud-level"><span>NIVEL {run.levelIndex + 1} / {LEVELS.length}</span><h1>{run.level.name}</h1></div>
         <div className="hud-data">
           <div className="hearts" aria-label={run.lives + ' vidas'} title={run.lives + ' vidas'}>{Array.from({ length: GAME.lives }, (_, i) => <span key={i} className={i < run.lives ? 'pixel-heart full' : 'pixel-heart'} />)}</div>
@@ -221,8 +259,8 @@ export default function App() {
       </header>
       <section className="game-stage" aria-label="Escenario del nivel">
         <div className="route-progress" aria-hidden="true"><div style={{ width: Math.max(0, Math.min(run.x / run.level.exit * 100, 100)) + '%' }} /></div>
-        {sprite && <Suspense fallback={<div className="canvas-loading" role="status">Cargando escenario…</div>}>
-          <PixelWorld run={run} input={input} paused={confirmHome} sprite={sprite} update={refresh} />
+        {sprites && <Suspense fallback={<div className="canvas-loading" role="status">Cargando escenario…</div>}>
+          <PixelWorld run={run} input={input} paused={confirmHome} sprites={sprites} update={refresh} />
         </Suspense>}
         {run.power && <div className="power"><Zap size={16} /> {run.power} <strong>{Math.ceil(run.powerUntil - run.levelTime)} s</strong></div>}
         {run.phase === 'playing' && <TouchControls input={input} />}
@@ -238,25 +276,41 @@ export default function App() {
       <div className="actions"><button type="button" className="button secondary" onClick={() => setConfirmHome(false)}>Seguir jugando</button><button type="button" className="button primary" onClick={goHome}>Volver al inicio</button></div>
     </Dialog>}
     {run.phase === 'quiz' && run.question && <Dialog title="Preguntas AWS">
-      <div className="quiz-top"><div className="dialog-icon"><Zap size={23} /></div><div className={`timer ${run.quizRemaining(now) <= 5 ? 'urgent' : ''}`}><Clock3 size={17} /> {run.quizRemaining(now)} s</div></div>
+      <div className="quiz-top">
+        <div className="dialog-cody-row">
+          <div className="dialog-icon"><Zap size={23} /></div>
+          <img className="cody-modal-badge" src={CODY_SPRITE_URLS.curious} width="54" height="50" alt="Cody pensando" />
+        </div>
+        <div className={`timer ${run.quizRemaining(now) <= 5 ? 'urgent' : ''}`}><Clock3 size={17} /> {run.quizRemaining(now)} s</div>
+      </div>
       <p className="eyebrow">PUERTA AWS {run.nextGate + 1} DE {run.level.gates.length}</p>
       <h2>{run.question.text}</h2>
       <div className="answers">{run.question.answers.map((option, i) => <button type="button" key={option} onClick={() => answer(i)}><span>{options[i]}</span>{option}<ChevronRight size={17} /></button>)}</div>
     </Dialog>}
     {run.phase === 'feedback' && run.feedback && <Dialog title="Resultado de la pregunta">
-      <div className={`dialog-icon ${run.feedback.correct ? 'success' : 'failure'}`}>{run.feedback.correct ? <Check size={24} /> : <Heart size={24} />}</div>
+      <div className="dialog-cody-row">
+        <div className={`dialog-icon ${run.feedback.correct ? 'success' : 'failure'}`}>{run.feedback.correct ? <Check size={24} /> : <Heart size={24} />}</div>
+        <img className="cody-modal-badge" src={run.feedback.correct ? CODY_SPRITE_URLS.celebrate : CODY_SPRITE_URLS.hurt} width="54" height="50" alt={run.feedback.correct ? 'Cody celebrando' : 'Cody sorprendido'} />
+      </div>
       <h2>{run.feedback.correct ? '¡Puente activado!' : run.feedback.timedOut ? 'Se acabó el tiempo' : 'Perdiste una vida'}</h2>
       <p>{run.feedback.explanation}</p>
       {run.feedback.correct && <p className="inline-power"><Zap size={17} /> {run.power}</p>}
       <button type="button" className="button primary" onClick={() => { resetInput(); run.continueQuiz(performance.now()); refresh(); }}>{run.feedback.correct ? 'Continuar' : run.lives ? 'Volver a intentar' : 'Ver resultado'} <ArrowRight size={17} /></button>
     </Dialog>}
     {run.phase === 'between' && <Dialog title="Nivel superado">
-      <div className="dialog-icon success"><Check size={24} /></div><p className="eyebrow">NIVEL {run.levelIndex + 1} COMPLETADO</p>
+      <div className="dialog-cody-row">
+        <div className="dialog-icon success"><Check size={24} /></div>
+        <img className="cody-modal-badge" src={CODY_SPRITE_URLS.celebrate} width="54" height="50" alt="Cody celebrando el nivel" />
+      </div>
+      <p className="eyebrow">NIVEL {run.levelIndex + 1} COMPLETADO</p>
       <h2>{run.level.name}</h2><p>Siguiente nivel · {LEVELS[run.levelIndex + 1].name}</p>
       <button type="button" className="button primary" onClick={() => { void prepareLevel(true); }}>Siguiente nivel <ArrowRight size={17} /></button>
     </Dialog>}
     {completed && !ranking && <Dialog title={run.phase === 'won' ? 'Victoria' : 'Fin de la partida'} close={goHome}>
-      <div className={`dialog-icon ${run.phase === 'won' ? 'success' : 'failure'}`}>{run.phase === 'won' ? <Trophy size={24} /> : <Heart size={24} />}</div>
+      <div className="dialog-cody-row">
+        <div className={`dialog-icon ${run.phase === 'won' ? 'success' : 'failure'}`}>{run.phase === 'won' ? <Trophy size={24} /> : <Heart size={24} />}</div>
+        <img className="cody-modal-badge" src={run.phase === 'won' ? CODY_SPRITE_URLS.celebrate : CODY_SPRITE_URLS.hurt} width="54" height="50" alt={run.phase === 'won' ? 'Cody victorioso' : 'Cody sorprendido'} />
+      </div>
       <h2>{run.phase === 'won' ? '¡Llegaste a la cima!' : 'Fin de la partida'}</h2>
       <div className="result-stats"><span><strong>{number.format(run.score)}</strong> puntos</span><span><strong>{clock(elapsed)}</strong> tiempo</span><span><strong>{run.levelIndex + 1} / {LEVELS.length}</strong> nivel</span></div>
       {!saved && <form className="score-form" onSubmit={save}>

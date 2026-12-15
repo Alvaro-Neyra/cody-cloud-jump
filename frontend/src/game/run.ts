@@ -1,10 +1,13 @@
 import { GAME, LEVELS, platformOffset } from './config';
+import type { EfectoSonido } from './audio';
 import { gateQuestion } from './questions';
 import type { Question } from './questions';
 
 export type Phase = 'home' | 'playing' | 'quiz' | 'feedback' | 'between' | 'won' | 'lost';
+export type CodyGesture = 'idle' | 'run1' | 'run2' | 'jump' | 'fall' | 'celebrate' | 'hurt' | 'curious';
 type Power = 'Doble salto Lambda' | 'Escudo IAM';
 export interface Input { left: boolean; right: boolean; jump: boolean }
+export interface WorldBurst { x: number; y: number; at: number; kind: 'coin' | 'jump' | 'land' }
 
 export class Run {
   phase: Phase = 'home';
@@ -28,7 +31,10 @@ export class Run {
   powerUntil = 0;
   animationUntil = 0;
   animation: 'celebrate' | 'hurt' = 'celebrate';
+  coinReactionUntil = 0;
+  bursts: WorldBurst[] = [];
   quizUntil = 0;
+  alSonar?: (efecto: EfectoSonido, racha: number) => void;
   question: Question | null = null;
   feedback: { correct: boolean; explanation: string; timedOut: boolean } | null = null;
   private accumulator = 0;
@@ -41,7 +47,9 @@ export class Run {
   get multiplier() { return Math.min(this.streak + 1, GAME.maxMultiplier); }
 
   start(now: number) {
+    const alSonar = this.alSonar;
     Object.assign(this, new Run());
+    this.alSonar = alSonar;
     this.phase = 'playing';
     this.startedAt = now;
   }
@@ -56,6 +64,8 @@ export class Run {
     this.nextGate = 0;
     this.attempts = 0;
     this.coins.clear();
+    this.bursts = [];
+    this.coinReactionUntil = 0;
     this.powerUntil = 0;
     this.power = null;
     this.furthest = 0;
@@ -108,6 +118,7 @@ export class Run {
       this.lives--;
       if (!this.lives) this.endedAt = now;
     }
+    this.alSonar?.(correct ? 'acierto' : 'fallo', this.multiplier);
     this.phase = 'feedback';
   }
 
@@ -121,6 +132,27 @@ export class Run {
     } else {
       this.openQuiz(now);
     }
+  }
+
+  gesture(input: Input, now: number): CodyGesture {
+    if (now < this.animationUntil) return this.animation;
+    if (this.phase === 'quiz') return 'curious';
+    if (this.phase === 'won') return 'celebrate';
+    if (this.phase === 'lost') return 'hurt';
+    if (now < this.coinReactionUntil) return 'celebrate';
+    if (!this.grounded) return this.vy >= 0 ? 'jump' : 'fall';
+    if ((input.left !== input.right) || Math.abs(this.vx) > 0.35) {
+      return Math.floor(now / 115) % 2 === 0 ? 'run1' : 'run2';
+    }
+    const gateX = this.level.gates[this.nextGate];
+    if (gateX !== undefined && Math.abs(gateX - this.x) < GAME.gateProximity) return 'curious';
+    if (Math.abs(this.level.exit - this.x) < GAME.exitProximity) return 'celebrate';
+    return 'idle';
+  }
+
+  private pushBurst(kind: WorldBurst['kind'], x: number, y: number, now: number) {
+    this.bursts.push({ kind, x, y, at: now });
+    if (this.bursts.length > 16) this.bursts.shift();
   }
 
   private respawn() {
@@ -138,12 +170,14 @@ export class Run {
   private openQuiz(now: number) {
     this.question = gateQuestion(this.levelIndex, this.nextGate, this.attempts);
     this.quizUntil = now + GAME.quizSeconds * 1000;
+    this.alSonar?.('puerta', this.multiplier);
     this.phase = 'quiz';
   }
 
   private fall(now: number) {
     this.animation = 'hurt';
     this.animationUntil = now + GAME.feedbackSeconds * 1000;
+    this.alSonar?.('fallo', 1);
     if (this.power === 'Escudo IAM') this.power = null;
     else {
       this.lives--;
@@ -162,10 +196,13 @@ export class Run {
     this.coyote = this.grounded ? GAME.coyoteTime : Math.max(0, this.coyote - dt);
     if (this.buffer > 0) {
       if (this.coyote > 0 || (this.power === 'Doble salto Lambda' && !this.airJumpUsed)) {
-        this.vy = this.coyote > 0 ? GAME.jumpSpeed : GAME.airJumpSpeed;
-        this.airJumpUsed = this.coyote === 0;
+        const esDobleSalto = this.coyote === 0;
+        this.vy = esDobleSalto ? GAME.airJumpSpeed : GAME.jumpSpeed;
+        this.airJumpUsed = esDobleSalto;
         this.coyote = 0;
         this.buffer = 0;
+        this.pushBurst('jump', this.x, this.y, now);
+        this.alSonar?.(esDobleSalto ? 'dobleSalto' : 'salto', this.multiplier);
       } else this.buffer -= dt;
     }
 
@@ -173,6 +210,7 @@ export class Run {
     this.vx += Math.sign(target - this.vx) * Math.min(Math.abs(target - this.vx), GAME.acceleration * dt);
     this.x = Math.max(-2.9, this.x + this.vx * dt);
     const previousY = this.y;
+    const wasGrounded = this.grounded;
     this.vy -= GAME.gravity * dt;
     this.y += this.vy * dt;
     this.grounded = false;
@@ -188,6 +226,10 @@ export class Run {
         this.vy = 0;
         this.grounded = true;
         this.airJumpUsed = false;
+        if (!wasGrounded) {
+          this.pushBurst('land', this.x, y, now);
+          this.alSonar?.('aterrizar', this.multiplier);
+        }
         if (!platform.moving && platform.bridge === undefined && this.x > platform.from + 0.65 && this.x < platform.to - 0.65) {
           this.safe = { x: this.x, y };
         }
@@ -217,12 +259,17 @@ export class Run {
       if (!this.coins.has(index) && Math.abs(this.x - x) < 0.61 && Math.abs(this.y + 0.78 - y) < 0.71) {
         this.coins.add(index);
         this.score += GAME.coinPoints * this.multiplier;
+        this.coinReactionUntil = now + GAME.coinReactionSeconds * 1000;
+        this.pushBurst('coin', x, y, now);
+        this.alSonar?.('moneda', this.multiplier);
       }
     });
 
     if (this.x >= this.level.exit && this.grounded) {
       this.score += GAME.finishPoints;
-      if (this.levelIndex === LEVELS.length - 1) {
+      const esVictoriaFinal = this.levelIndex === LEVELS.length - 1;
+      this.alSonar?.(esVictoriaFinal ? 'victoria' : 'nivel', this.multiplier);
+      if (esVictoriaFinal) {
         this.endedAt = now;
         this.phase = 'won';
       } else this.phase = 'between';

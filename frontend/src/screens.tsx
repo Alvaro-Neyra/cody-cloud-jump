@@ -1,12 +1,64 @@
-import { ArrowRight, ChevronRight, Cloud, Gamepad2, Layers3, Play, Trophy, Zap } from 'lucide-react';
-import cody from './assets/cody-pixel.png';
-import sky from './assets/sky-illustration.png';
+import { ArrowRight, ChevronRight, Cloud, Gamepad2, Layers3, Music, Play, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import type { PreferenciasAudio } from './game/audio';
+import HeroScene from './game/HeroScene';
+import cody from './assets/cody-idle.png';
 
-export function HomeScreen({ start, openRanking }: { start: () => void; openRanking: () => void }) {
+interface PropsControlesAudio {
+  audio: PreferenciasAudio;
+  alternarMusica: () => void;
+  alternarEfectos: () => void;
+  compacto?: boolean;
+}
+
+export function ControlesAudio({ audio, alternarMusica, alternarEfectos, compacto = false }: PropsControlesAudio) {
+  return <div className={`audio-controls ${compacto ? 'compact' : ''}`} role="group" aria-label="Controles de audio">
+    <button
+      type="button"
+      className={`button audio-button ${audio.musicaActiva ? 'active' : 'muted'}`}
+      aria-pressed={audio.musicaActiva}
+      aria-label={audio.musicaActiva ? 'Desactivar música de fondo' : 'Activar música de fondo'}
+      title={audio.musicaActiva ? 'Música: Activada' : 'Música: Desactivada'}
+      onClick={alternarMusica}
+    >
+      <Music size={16} />
+      {!compacto && <span>Música</span>}
+    </button>
+    <button
+      type="button"
+      className={`button audio-button ${audio.efectosActivos ? 'active' : 'muted'}`}
+      aria-pressed={audio.efectosActivos}
+      aria-label={audio.efectosActivos ? 'Desactivar efectos de sonido' : 'Activar efectos de sonido'}
+      title={audio.efectosActivos ? 'Efectos: Activados' : 'Efectos: Desactivados'}
+      onClick={alternarEfectos}
+    >
+      {audio.efectosActivos ? <Volume2 size={16} /> : <VolumeX size={16} />}
+      {!compacto && <span>Efectos</span>}
+    </button>
+  </div>;
+}
+
+export function HomeScreen({
+  start,
+  openRanking,
+  audio,
+  alternarMusica,
+  alternarEfectos,
+  alTocarCody,
+}: {
+  start: () => void;
+  openRanking: () => void;
+  audio: PreferenciasAudio;
+  alternarMusica: () => void;
+  alternarEfectos: () => void;
+  alTocarCody: () => void;
+}) {
   return <main className="home-screen">
     <header className="home-header home-shell">
       <div className="home-brand"><span className="brand-icon"><Cloud size={21} strokeWidth={2.5} /></span> CODY CLOUD JUMP</div>
-      <button className="button ranking-button" type="button" onClick={openRanking}><Trophy size={17} /> Ranking</button>
+      <div className="home-actions">
+        <ControlesAudio audio={audio} alternarMusica={alternarMusica} alternarEfectos={alternarEfectos} />
+        <button className="button ranking-button" type="button" onClick={openRanking}><Trophy size={17} /> Ranking</button>
+      </div>
     </header>
 
     <section className="home-shell home-hero" aria-labelledby="game-title">
@@ -17,7 +69,7 @@ export function HomeScreen({ start, openRanking }: { start: () => void; openRank
         <button type="button" className="button home-start" onClick={start}><Play size={18} fill="currentColor" /> Jugar ahora <ArrowRight size={22} /></button>
       </div>
       <figure className="hero-picture">
-        <img src={sky} alt="Cody en pixel art sobre una isla flotante, rodeado de nubes y monedas" width="242" height="180" />
+        <HeroScene alTocarCody={alTocarCody} />
       </figure>
     </section>
 
@@ -34,7 +86,7 @@ export function HomeScreen({ start, openRanking }: { start: () => void; openRank
 export function LoadingScreen({ label, error, retry, back }: { label: string; error?: string; retry?: () => void; back?: () => void }) {
   return <main className="loading-screen" aria-busy={!error}>
     <section className="loading-content" aria-labelledby="loading-title">
-      <div className="loading-art"><img src={cody} width="56" height="48" alt="Cody en pixel art" /><span aria-hidden="true" /></div>
+      <div className="loading-art"><img src={cody} width="103" height="96" alt="Cody amigable en pixel art" /><span aria-hidden="true" /></div>
       <h1 id="loading-title">{error ? 'La carga se interrumpió' : 'Cargando…'}</h1>
       {error ? <>
         <p role="alert">{error}</p>

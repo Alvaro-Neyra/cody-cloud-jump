@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { GAME, platformOffset } from './config';
 import type { Platform } from './config';
-import type { Input, Run } from './run';
+import type { CodyGesture, Input, Run } from './run';
 
-const SCREEN_HEIGHT = 210;
+export type CodySprites = Record<CodyGesture, HTMLImageElement>;
+
+const SCREEN_HEIGHT = 264;
 const UNITS_VISIBLE_Y = 9.5;
 const GROUND_LINE = 0.7;
 const FOLLOW_SPEED = 8;
+const BURST_DURATION_MS = 420;
 
 const PALETTES = [
   { sky: ['#77bdf2', '#91cef8', '#abe0fc', '#ceeefe'], cloud: '#f2fbff', cloudShade: '#c6dffc', far: '#aec5f2', near: '#8eafe6', hill: '#89a3dc', soil: '#a26667', texture: '#ce8d6c', edge: '#473e67', top: '#b8ed82', grass: '#57b675', darkGrass: '#297a68' },
@@ -121,32 +124,96 @@ function portal(ctx: CanvasRenderingContext2D, x: number, y: number, active: boo
   }
 }
 
-function paintCody(ctx: CanvasRenderingContext2D, sprite: HTMLImageElement, point: Point, meter: number, facing: number, run: Run, timestamp: number) {
+function paintBursts(ctx: CanvasRenderingContext2D, run: Run, screenX: (x: number) => number, screenY: (y: number) => number, meter: number, timestamp: number) {
+  run.bursts = run.bursts.filter((burst) => timestamp - burst.at < BURST_DURATION_MS);
+  for (const burst of run.bursts) {
+    const progress = (timestamp - burst.at) / BURST_DURATION_MS;
+    const bx = screenX(burst.x);
+    const by = screenY(burst.y);
+    const spread = Math.round((0.15 + progress * 0.65) * meter);
+    const size = Math.max(2, Math.round((1 - progress * 0.6) * 3));
+    if (burst.kind === 'coin') {
+      const colors = ['#ffd665', '#fff2ab', '#ffdf8c'];
+      for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI * 2 * i) / 6 + progress * 1.4;
+        const px = bx + Math.cos(angle) * spread;
+        const py = by - Math.sin(angle) * spread - progress * 6;
+        rect(ctx, colors[i % colors.length], px, py, size, size);
+      }
+    } else {
+      const count = burst.kind === 'jump' ? 5 : 4;
+      for (let i = 0; i < count; i++) {
+        const side = i - (count - 1) / 2;
+        const px = bx + side * (spread * 0.65);
+        const py = by - Math.sin(progress * Math.PI) * 5 - 2;
+        rect(ctx, i % 2 === 0 ? '#f2fbff' : '#c6dffc', px, py, size + 1, size);
+      }
+    }
+  }
+}
+
+function paintReactionBadge(ctx: CanvasRenderingContext2D, x: number, topY: number, gesture: CodyGesture, coinActive: boolean, elapsed: number) {
+  if (coinActive) {
+    const floatY = topY - 7 - Math.round(Math.sin(elapsed * 18) * 2);
+    rect(ctx, '#473e67', x - 5, floatY - 5, 10, 10);
+    rect(ctx, '#ffd665', x - 4, floatY - 4, 8, 8);
+    rect(ctx, '#fff8ea', x - 1, floatY - 3, 2, 6);
+    rect(ctx, '#fff8ea', x - 3, floatY - 1, 6, 2);
+    return;
+  }
+  if (gesture === 'curious') {
+    const floatY = topY - 8 - Math.round(Math.sin(elapsed * 7) * 2);
+    rect(ctx, '#202544', x - 6, floatY - 7, 12, 12);
+    rect(ctx, '#fff8ea', x - 5, floatY - 6, 10, 10);
+    rect(ctx, '#4145ad', x - 2, floatY - 4, 4, 2);
+    rect(ctx, '#4145ad', x, floatY - 2, 2, 2);
+    rect(ctx, '#4145ad', x - 1, floatY, 2, 2);
+    rect(ctx, '#4145ad', x - 1, floatY + 3, 2, 1);
+  }
+}
+
+function paintCody(ctx: CanvasRenderingContext2D, sprites: CodySprites, point: Point, meter: number, facing: number, run: Run, input: Input, timestamp: number) {
   const [x, y] = point;
   const elapsed = timestamp / 1000;
-  const moving = run.phase === 'playing' && Math.abs(run.vx) > 0.3;
+  const gesture = run.gesture(input, timestamp);
+  const sprite = sprites[gesture] ?? sprites.idle;
+  const moving = run.phase === 'playing' && (input.left !== input.right || Math.abs(run.vx) > 0.3);
   const posing = timestamp < run.animationUntil;
   const celebration = posing && run.animation === 'celebrate';
-  const wiggle = posing && !celebration ? Math.round(Math.sin(elapsed * 58) * 2) : 0;
-  let bob = run.grounded ? Math.round((1 + Math.sin(elapsed * (moving ? 20 : 4))) * (moving ? 1.15 : 0.45)) : 0;
-  if (celebration) bob += Math.round(Math.sin(Math.PI * (run.animationUntil - timestamp) / (GAME.feedbackSeconds * 1000)) * 9);
-  const height = Math.round(meter * (run.grounded ? 1.62 : 1.76));
+  const wiggle = gesture === 'hurt' ? Math.round(Math.sin(elapsed * 54) * 2.5) : 0;
+  let bob = run.grounded ? Math.round((1 + Math.sin(elapsed * (moving ? 18 : 4.2))) * (moving ? 1.5 : 0.6)) : 0;
+  if (celebration) bob += Math.round(Math.sin(Math.PI * (run.animationUntil - timestamp) / (GAME.feedbackSeconds * 1000)) * 11);
+  const height = Math.round(meter * (gesture === 'jump' || gesture === 'celebrate' ? 1.92 : 1.78));
   const width = Math.round(height * sprite.width / sprite.height);
+
   if (run.power === 'Escudo IAM') {
-    ctx.globalAlpha = 0.25;
-    rect(ctx, '#e9fb8b', x - width / 2, y - height - 2, width, height);
+    const pulse = 0.2 + Math.sin(elapsed * 8) * 0.08;
+    ctx.globalAlpha = pulse;
+    rect(ctx, '#d3ff9e', x - width * 0.56, y - height - 4, width * 1.12, height + 4);
+    ctx.globalAlpha = 0.75;
+    rect(ctx, '#e9fb8b', x - width * 0.58, y - height - 5, width * 1.16, 2);
+    rect(ctx, '#e9fb8b', x - width * 0.58, y - 1, width * 1.16, 2);
+    ctx.globalAlpha = 1;
+  } else if (run.power === 'Doble salto Lambda' && !run.grounded) {
+    ctx.globalAlpha = 0.65;
+    rect(ctx, '#9bf6ff', x - 4, y + 2, 3, 3);
+    rect(ctx, '#c4f091', x + 2, y + 5, 2, 2);
     ctx.globalAlpha = 1;
   }
+
   ctx.save();
   ctx.translate(Math.round(x + wiggle), Math.round(y - bob));
   ctx.scale(facing, 1);
-  ctx.drawImage(sprite, -Math.round(width * 0.5), -height + 1, width, height);
+  if (moving && run.grounded) ctx.rotate(0.045);
+  ctx.drawImage(sprite, -Math.round(width * 0.5), -height + 2, width, height);
   ctx.restore();
+
+  paintReactionBadge(ctx, Math.round(x), Math.round(y - bob - height), gesture, timestamp < run.coinReactionUntil, elapsed);
 }
 
-interface WorldProps { run: Run; input: Input; paused: boolean; sprite: HTMLImageElement; update: () => void }
+interface WorldProps { run: Run; input: Input; paused: boolean; sprites: CodySprites; update: () => void }
 
-export default function PixelWorld({ run, input, paused, sprite, update }: WorldProps) {
+export default function PixelWorld({ run, input, paused, sprites, update }: WorldProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pauseRef = useRef(paused);
   useEffect(() => { pauseRef.current = paused; }, [paused]);
@@ -177,7 +244,8 @@ export default function PixelWorld({ run, input, paused, sprite, update }: World
       const phase = run.phase;
       if (!pauseRef.current) run.frame(dt, input, timestamp);
       if (phase !== run.phase) update();
-      if (Math.abs(run.vx) > 0.3) facing = Math.sign(run.vx);
+      if (run.phase === 'playing' && input.left !== input.right) facing = input.right ? 1 : -1;
+      else if (Math.abs(run.vx) > 0.3) facing = Math.sign(run.vx);
       const collisionHeight = Math.max(-1.5, Math.min(2.6, run.y));
       if (levelIndex !== run.levelIndex || Math.abs(camera - run.x) > 5) {
         [camera, cameraY, levelIndex] = [run.x, collisionHeight, run.levelIndex];
@@ -208,13 +276,14 @@ export default function PixelWorld({ run, input, paused, sprite, update }: World
       const yAt = (x: number) => run.level.platforms.find((platform) => x >= platform.from && x <= platform.to)?.y ?? 0;
       run.level.gates.forEach((x, index) => portal(ctx, screenX(x + 0.4), screenY(yAt(x)), index === run.nextGate, index < run.nextGate, false));
       portal(ctx, screenX(run.level.exit), screenY(yAt(run.level.exit)), true, false, true);
-      paintCody(ctx, sprite, [screenX(run.x), screenY(run.y)], meter, facing, run, timestamp);
+      paintBursts(ctx, run, screenX, screenY, meter, timestamp);
+      paintCody(ctx, sprites, [screenX(run.x), screenY(run.y)], meter, facing, run, input, timestamp);
       animation = requestAnimationFrame(draw);
     }
 
     animation = requestAnimationFrame(draw);
     return () => { cancelAnimationFrame(animation); resize.disconnect(); };
-  }, [input, run, sprite, update]);
+  }, [input, run, sprites, update]);
 
   return <canvas ref={canvas} className="pixel-world" aria-label="Escenario 2D de plataformas" role="img" />;
 }
