@@ -41,7 +41,7 @@ Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stac
    sam deploy --stack-name cody-cloud-jump --resolve-s3 --capabilities CAPABILITY_IAM --region us-east-2 --profile aws-dev --parameter-overrides FrontendOrigin=https://main.ejemplo.amplifyapp.com
    ```
 
-3. Despliega `backend/github-deploy.yaml` con CloudFormation y `CAPABILITY_NAMED_IAM`. Indica el ID de Amplify y el repositorio `dueño/nombre`. Activa `CreateProvider=true` al crear el proveedor OIDC por primera vez en el proyecto. El rol limita el acceso a la rama `main` del repositorio y a la rama correspondiente en Amplify.
+3. Despliega `backend/github-deploy.yaml` con CloudFormation y `CAPABILITY_NAMED_IAM`. Indica el ID de Amplify y la identidad del repositorio en OIDC. Usa `dueño@id/nombre@id` si el repositorio utiliza un identificador inmutable y `dueño/nombre` si usa el formato anterior. Activa `CreateProvider=true` al crear el proveedor OIDC por primera vez en el proyecto. El rol limita el acceso a la rama `main` del repositorio y a la rama correspondiente en Amplify. [Identidades OIDC de GitHub](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
 4. En GitHub Actions, configura `CODY_AMPLIFY_APP_ID`, `CODY_API_URL` y `CODY_AWS_ROLE_ARN` con el ID de Amplify y las salidas `ApiUrl` y `RoleArn` si publicas en otra instalación. El flujo `Publicar en AWS Amplify` se ejecuta al subir cambios del frontend a `main`. También puedes iniciarlo desde la pestaña Actions.
 
 ## Ranking

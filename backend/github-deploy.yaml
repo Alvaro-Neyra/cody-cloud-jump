@@ -15,7 +15,8 @@ Parameters:
     AllowedPattern: '[a-z0-9]+'
   GitHubRepository:
     Type: String
-    AllowedPattern: '[A-Za-z0-9-]+/[A-Za-z0-9_.-]+'
+    AllowedPattern: '[A-Za-z0-9-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?'
+    Description: Identidad del repositorio en el subject OIDC de GitHub, con IDs si usa una identidad inmutable.
   CreateProvider:
     Type: String
     AllowedValues: ['true', 'false']

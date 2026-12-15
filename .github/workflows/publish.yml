@@ -46,6 +46,7 @@ jobs:
           aws-region: us-east-2
           role-to-assume: ${{ vars.CODY_AWS_ROLE_ARN || 'arn:aws:iam::104913671355:role/CodyCloudJumpGitHubDeploy' }}
           role-duration-seconds: 900
+          role-session-name: cody-cloud-jump-${{ github.run_id }}
       - name: Publicar y verificar el despliegue
         shell: bash
         run: |
