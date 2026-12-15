@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { Box3, CatmullRomCurve3, MathUtils, Mesh, TubeGeometry, Vector3 } from 'three';
 import type { Group } from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Run } from './run';
 import { GAME } from './config';
 
@@ -89,7 +90,7 @@ function ProceduralCody() {
 function ImportedCody() {
   const { scene } = useGLTF(ASSET_URL);
   const { model, scale, position } = useMemo(() => {
-    const model = scene.clone(true);
+    const model = clone(scene);
     const box = new Box3().setFromObject(model);
     const size = box.getSize(new Vector3());
     if (!Number.isFinite(size.y) || size.y <= 0) throw new Error('El modelo 3D de Cody no tiene geometría visible.');

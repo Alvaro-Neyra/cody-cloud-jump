@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrthographicCamera } from '@react-three/drei';
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, MathUtils, OrthographicCamera as ThreeOrthographicCamera, Vector3 } from 'three';
-import type { Group } from 'three';
+import type { DirectionalLight, Group } from 'three';
 import { Cody3D } from './Cody3D';
 import { LEVELS, platformOffset } from './config';
 import type { Platform } from './config';
@@ -127,13 +127,14 @@ interface WorldProps { run: Run; input: Input; home: boolean; paused: boolean; u
 function Stage({ run, input, home, paused, update }: WorldProps) {
   const aim = useRef(new Vector3());
   const lastView = useRef('');
+  const keyLight = useRef<DirectionalLight>(null);
   useFrame(({ camera, size }, dt) => {
     const phase = run.phase;
     if (!home && !paused) run.frame(dt, input, performance.now());
     if (phase !== run.phase) update();
     const compact = size.width < 700;
     const x = home ? (compact ? -0.1 : -3.75) : run.x + (compact ? 1.35 : 2.5);
-    const y = home ? (compact ? 2.85 : 1.35) : 1.5 + MathUtils.clamp(run.y * 0.38, -0.5, 1.6);
+    const y = home ? (compact ? 2.12 : 1.35) : 1.5 + MathUtils.clamp(run.y * 0.38, -0.5, 1.6);
     const view = `${home}:${run.levelIndex}`;
     const ease = lastView.current === view ? 5 : 90;
     lastView.current = view;
@@ -145,6 +146,12 @@ function Stage({ run, input, home, paused, update }: WorldProps) {
       const zoom = home && compact ? Math.min(size.width / 7.7, size.height / 9) : Math.min(size.width / (home ? 18.5 : compact ? 11.5 : 18), size.height / (compact ? 8.5 : 8.7));
       if (camera.zoom !== zoom) { camera.zoom = zoom; camera.updateProjectionMatrix(); }
     }
+    if (keyLight.current) {
+      const playerX = home ? 0 : run.x;
+      keyLight.current.position.x = playerX + 2;
+      keyLight.current.target.position.x = playerX;
+      keyLight.current.target.updateMatrixWorld();
+    }
   });
   const level = LEVELS[run.levelIndex];
   const yAt = (x: number) => level.platforms.find((platform) => x >= platform.from && x <= platform.to)?.y ?? 0;
@@ -152,7 +159,7 @@ function Stage({ run, input, home, paused, update }: WorldProps) {
     <OrthographicCamera makeDefault position={[0, 4, 16]} near={0.1} far={85} />
     <fog attach="fog" args={[SKY, 19, 62]} />
     <hemisphereLight color="#e9e0ff" groundColor="#5d538d" intensity={1.78} />
-    <directionalLight position={[2, 9, 6]} intensity={2.5} color="#fff2da" castShadow shadow-mapSize={[1024, 1024]} shadow-normalBias={0.035} shadow-camera-left={-7} shadow-camera-right={7} shadow-camera-top={7} shadow-camera-bottom={-7} />
+    <directionalLight ref={keyLight} position={[2, 9, 6]} intensity={2.5} color="#fff2da" castShadow shadow-mapSize={[1024, 1024]} shadow-normalBias={0.035} shadow-camera-left={-7} shadow-camera-right={7} shadow-camera-top={7} shadow-camera-bottom={-7} />
     <Sky run={run} home={home} />
     {home ? <>
       <Island platform={heroIsland} color="#6f58b3" accent="#a694f4" run={run} hero />

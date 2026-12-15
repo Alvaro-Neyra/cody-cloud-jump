@@ -31,8 +31,8 @@ Los resultados quedan en `frontend/dist` y `backend/dist`. El backend se empaque
 
 Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stack `cody-cloud-jump`. El proyecto utiliza DynamoDB bajo demanda con límites de capacidad y limita las solicitudes públicas en API Gateway. Consulta AWS Settings → Billing para ver el uso del plan gratuito.
 
-1. En [Amplify Hosting](https://us-east-2.console.aws.amazon.com/amplify/apps), conecta la rama `main` del repositorio de GitHub. Autoriza la aplicación GitHub de Amplify para ese repositorio. Configura `AMPLIFY_MONOREPO_APP_ROOT=frontend`. El archivo `amplify.yml` define el build.
-2. Compila el backend y ejecuta SAM desde `backend/`. Cambia el ejemplo de `FrontendOrigin` por el origen HTTPS que asignó Amplify.
+1. Crea una aplicación web de despliegue manual en [Amplify Hosting](https://us-east-2.console.aws.amazon.com/amplify/apps) con la rama `main`. GitHub Actions enviará allí el ZIP compilado.
+2. Compila el backend y ejecuta SAM desde `backend/`. Cambia el ejemplo de `FrontendOrigin` por el origen HTTPS que asignó Amplify. En el stack existente, si actualizas el origen, envía la plantilla SAM nuevamente para regenerar CORS.
 
    ```sh
    npm ci
@@ -41,7 +41,8 @@ Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stac
    sam deploy --stack-name cody-cloud-jump --resolve-s3 --capabilities CAPABILITY_IAM --region us-east-2 --profile aws-dev --parameter-overrides FrontendOrigin=https://main.ejemplo.amplifyapp.com
    ```
 
-3. Copia la salida `ApiUrl` del stack a `VITE_API_URL` en Amplify y ejecuta el build de `main`.
+3. Despliega `backend/github-deploy.yaml` con CloudFormation y `CAPABILITY_NAMED_IAM`. Indica el ID de Amplify y el repositorio `dueño/nombre`. Activa `CreateProvider=true` al crear el proveedor OIDC por primera vez en el proyecto. El rol limita el acceso a la rama `main` del repositorio y a la rama correspondiente en Amplify.
+4. En GitHub Actions, configura `CODY_AMPLIFY_APP_ID`, `CODY_API_URL` y `CODY_AWS_ROLE_ARN` con el ID de Amplify y las salidas `ApiUrl` y `RoleArn` si publicas en otra instalación. El flujo `Publicar en AWS Amplify` se ejecuta al subir cambios del frontend a `main`. También puedes iniciarlo desde la pestaña Actions.
 
 ## Ranking
 
