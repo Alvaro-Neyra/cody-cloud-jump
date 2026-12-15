@@ -1,31 +1,27 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Cloud, Clock3, Gamepad2, Heart, Layers3, Play, RotateCcw, Trophy, X, Zap } from 'lucide-react';
-import { Component, useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Heart, RotateCcw, Trophy, X, Zap } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent, ReactNode } from 'react';
 import type { RankingEntry } from '../../shared/ranking';
 import { compareEntries, RANKING } from '../../shared/ranking';
 import { GAME, LEVELS } from './game/config';
 import { Run } from './game/run';
 import type { Input } from './game/run';
-import World from './game/World';
 import { getRanking, rankingIsGlobal, submitScore } from './ranking';
+import { HomeScreen, LoadingScreen } from './screens';
+import spriteUrl from './assets/cody-pixel.png';
 
 const number = new Intl.NumberFormat('es-CO');
 const KEY_LEFT = ['KeyA', 'ArrowLeft'];
 const KEY_RIGHT = ['KeyD', 'ArrowRight'];
 const KEY_JUMP = ['Space', 'KeyW', 'ArrowUp'];
 const options = ['A', 'B', 'C', 'D'];
+const MIN_LOAD_MS = 730;
+const loadWorld = () => import('./game/PixelWorld');
+const PixelWorld = lazy(loadWorld);
 
 function clock(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() {
-    return this.state.failed ? <div className="scene-error" role="alert">No se pudo iniciar la escena 3D. Activa WebGL y vuelve a cargar la página.</div> : this.props.children;
-  }
 }
 
 function Dialog({ title, children, close }: { title: string; children: ReactNode; close?: () => void }) {
@@ -104,6 +100,8 @@ export default function App() {
   const [saved, setSaved] = useState<RankingEntry | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState<{ next: boolean; error?: string } | null>(null);
+  const [sprite, setSprite] = useState<HTMLImageElement | null>(null);
   const now = performance.now();
   const home = run.phase === 'home';
   const completed = run.phase === 'won' || run.phase === 'lost';
@@ -129,6 +127,7 @@ export default function App() {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (loading) return;
       if (run.phase === 'quiz' && !event.repeat && /^[1-4]$/.test(event.key)) { answer(Number(event.key) - 1); return; }
       if (run.phase !== 'playing' || ranking || confirmHome || event.altKey || event.ctrlKey || event.metaKey) return;
       if (![...KEY_LEFT, ...KEY_RIGHT, ...KEY_JUMP].includes(event.code)) return;
@@ -150,22 +149,42 @@ export default function App() {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', resetInput);
     };
-  }, [answer, confirmHome, input, ranking, resetInput, run]);
+  }, [answer, confirmHome, input, loading, ranking, resetInput, run]);
 
-  function start() {
+  async function prepareLevel(next: boolean) {
     resetInput();
-    run.start(performance.now());
-    setSaveId(crypto.randomUUID());
-    setSaved(null);
-    setError('');
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    refresh();
+    setLoading({ next });
+    try {
+      const readySprite = sprite ?? new Image();
+      if (!sprite) readySprite.src = spriteUrl;
+      await Promise.all([
+        loadWorld(),
+        readySprite.decode(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, MIN_LOAD_MS)),
+      ]);
+      setSprite(readySprite);
+      if (next) run.nextLevel();
+      else {
+        run.start(performance.now());
+        setSaveId(crypto.randomUUID());
+        setSaved(null);
+        setError('');
+      }
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      setLoading(null);
+      refresh();
+    } catch {
+      setLoading({ next, error: 'No se pudieron cargar los elementos del nivel. Intenta de nuevo.' });
+    }
   }
+
+  const start = () => { void prepareLevel(false); };
 
   function goHome() {
     resetInput();
     run.phase = 'home';
     setConfirmHome(false);
+    setLoading(null);
     refresh();
   }
 
@@ -182,51 +201,37 @@ export default function App() {
     finally { setSaving(false); }
   }
 
-  return <div className="app">
-    <header className="topbar">
-      <div className="shell bar-content">
-        <button className="brand" type="button" onClick={() => { if (home || completed) goHome(); else { resetInput(); setConfirmHome(true); } }} aria-label="Cody Cloud Jump, inicio">
-          <span className="brand-icon"><Cloud size={23} strokeWidth={2.4} /></span><span>CODY<span className="brand-alt"> / </span>CLOUD JUMP</span>
-        </button>
-        {(home || completed) && <button className="button nav-ranking" type="button" onClick={() => showRanking(true)}><Trophy size={17} /> Ranking</button>}
-        {!home && !completed && <button className="button nav-ranking" type="button" onClick={() => { resetInput(); setConfirmHome(true); }}><ArrowLeft size={17} /> Inicio</button>}
-      </div>
-    </header>
+  if (loading) return <LoadingScreen label={loading.next ? LEVELS[run.levelIndex + 1].name : LEVELS[0].name}
+    error={loading.error} retry={() => { void prepareLevel(loading.next); }} back={goHome} />;
 
-    <main className="shell main-content">
-      <section className={`stage ${home ? 'stage-home' : 'stage-game'}`} aria-label="Cody Cloud Jump">
-        <div className="viewport"><SceneBoundary><World run={run} input={input} home={home} paused={confirmHome} update={refresh} /></SceneBoundary></div>
-        {home ? <div className="hero">
-          <div className="hero-content">
-            <div className="hero-tag"><span /> AVENTURA 3D · TRIVIA AWS</div>
-            <h1>CODY<br /><span>CLOUD JUMP<span className="punctuation">.</span></span></h1>
-            <p>Salta entre islas flotantes, activa puentes con tus conocimientos de AWS y lleva a Cody hasta la cima.</p>
-            <button type="button" className="button primary" onClick={start}><Play size={19} fill="currentColor" /> Jugar ahora <ChevronRight size={19} className="button-end" /></button>
-          </div>
-          <a className="hero-guide" href="#controls"><ArrowDown size={15} /> Cómo jugar</a>
-        </div> : <>
-          <div className="hud">
-            <div className="hud-level"><span>NIVEL {run.levelIndex + 1} / {LEVELS.length}</span><strong>{run.level.name}</strong></div>
-            <div className="hud-data">
-              <div className="hearts" aria-label={`${run.lives} vidas`} title={`${run.lives} vidas`}>{Array.from({ length: GAME.lives }, (_, i) => <Heart key={i} size={20} fill={i < run.lives ? 'currentColor' : 'none'} />)}</div>
-              <div className="hud-stat" aria-label="Puntaje"><Zap size={16} /><strong>{number.format(run.score)}</strong></div>
-              <div className="hud-stat" aria-label="Racha"><span>×{run.multiplier}</span></div>
-              <div className="hud-stat" aria-label="Tiempo"><Clock3 size={16} /><strong>{clock(elapsed)}</strong></div>
-            </div>
-          </div>
-          <div className="route-progress"><div style={{ width: `${Math.max(0, Math.min(run.x / run.level.exit * 100, 100))}%` }} /></div>
-          {run.power && <div className="power"><Zap size={16} /> {run.power} <strong>{Math.ceil(run.powerUntil - run.levelTime)} s</strong></div>}
-          {run.phase === 'playing' && <TouchControls input={input} />}
-        </>}
+  return <>
+    {home ? <HomeScreen start={start} openRanking={() => showRanking(true)} /> : <main className="play-screen" aria-label="Partida de Cody Cloud Jump">
+      <header className="hud">
+        <button className="button game-back" type="button" onClick={() => {
+          if (completed) goHome();
+          else { resetInput(); setConfirmHome(true); }
+        }}><ArrowLeft size={17} /> Inicio</button>
+        <div className="hud-level"><span>NIVEL {run.levelIndex + 1} / {LEVELS.length}</span><h1>{run.level.name}</h1></div>
+        <div className="hud-data">
+          <div className="hearts" aria-label={run.lives + ' vidas'} title={run.lives + ' vidas'}>{Array.from({ length: GAME.lives }, (_, i) => <span key={i} className={i < run.lives ? 'pixel-heart full' : 'pixel-heart'} />)}</div>
+          <div className="hud-stat" aria-label="Puntaje"><Zap size={16} /><strong>{number.format(run.score)}</strong></div>
+          <div className="hud-stat" aria-label="Racha"><strong>×{run.multiplier}</strong></div>
+          <div className="hud-stat" aria-label="Tiempo"><Clock3 size={16} /><strong>{clock(elapsed)}</strong></div>
+        </div>
+      </header>
+      <section className="game-stage" aria-label="Escenario del nivel">
+        <div className="route-progress" aria-hidden="true"><div style={{ width: Math.max(0, Math.min(run.x / run.level.exit * 100, 100)) + '%' }} /></div>
+        {sprite && <Suspense fallback={<div className="canvas-loading" role="status">Cargando escenario…</div>}>
+          <PixelWorld run={run} input={input} paused={confirmHome} sprite={sprite} update={refresh} />
+        </Suspense>}
+        {run.power && <div className="power"><Zap size={16} /> {run.power} <strong>{Math.ceil(run.powerUntil - run.levelTime)} s</strong></div>}
+        {run.phase === 'playing' && <TouchControls input={input} />}
       </section>
-
-      <section className="guide" id="controls" aria-label="Cómo jugar">
-        <article><span className="guide-icon purple"><Gamepad2 size={22} /></span><div><h2>Controles</h2><div className="key-row"><kbd>A</kbd><kbd>D</kbd> o <kbd>←</kbd><kbd>→</kbd> · <kbd>Espacio</kbd> salta</div></div></article>
-        <article><span className="guide-icon amber"><Zap size={22} /></span><div><h2>Preguntas AWS</h2><p>15 segundos para activar cada puente</p></div></article>
-        <article><span className="guide-icon green"><Layers3 size={22} /></span><div><h2>Tres niveles</h2><p>De Cómputo a Redes e IA</p></div></article>
-      </section>
-      <footer className="footer"><span>Cody Cloud Jump</span><span>AWS Hackathon <span aria-hidden="true">·</span> Código Facilito</span></footer>
-    </main>
+      <footer className="game-footer">
+        <span className="game-keys"><kbd>A</kbd><kbd>D</kbd> Mover <span aria-hidden="true">·</span> <kbd>Espacio</kbd> Saltar</span>
+        <span>Puertas AWS <strong>{run.nextGate} / {run.level.gates.length}</strong></span>
+      </footer>
+    </main>}
 
     {confirmHome && <Dialog title="Volver al inicio" close={() => setConfirmHome(false)}>
       <h2>¿Volver al inicio?</h2><p>Se cerrará la partida actual.</p>
@@ -248,7 +253,7 @@ export default function App() {
     {run.phase === 'between' && <Dialog title="Nivel superado">
       <div className="dialog-icon success"><Check size={24} /></div><p className="eyebrow">NIVEL {run.levelIndex + 1} COMPLETADO</p>
       <h2>{run.level.name}</h2><p>Siguiente nivel · {LEVELS[run.levelIndex + 1].name}</p>
-      <button type="button" className="button primary" onClick={() => { resetInput(); run.nextLevel(); refresh(); }}>Siguiente nivel <ArrowRight size={17} /></button>
+      <button type="button" className="button primary" onClick={() => { void prepareLevel(true); }}>Siguiente nivel <ArrowRight size={17} /></button>
     </Dialog>}
     {completed && !ranking && <Dialog title={run.phase === 'won' ? 'Victoria' : 'Fin de la partida'} close={goHome}>
       <div className={`dialog-icon ${run.phase === 'won' ? 'success' : 'failure'}`}>{run.phase === 'won' ? <Trophy size={24} /> : <Heart size={24} />}</div>
@@ -263,5 +268,5 @@ export default function App() {
       <div className="actions"><button type="button" className="button secondary" onClick={start}><RotateCcw size={17} /> Jugar otra vez</button>{saved && <button type="button" className="button primary" onClick={() => showRanking(true)}><Trophy size={17} /> Ver ranking</button>}</div>
     </Dialog>}
     {ranking && <RankingDialog close={() => showRanking(false)} latest={saved} />}
-  </div>;
+  </>;
 }

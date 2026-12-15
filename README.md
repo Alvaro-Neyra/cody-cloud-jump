@@ -1,6 +1,6 @@
 # Cody Cloud Jump
 
-Juego de plataformas 2.5D para el AWS Hackathon de Código Facilito. Cody recorre tres niveles con diez puertas AWS y un banco de quince preguntas. Cada puerta plantea cuatro respuestas y da 15 segundos para responder. Los aciertos activan puentes y conceden doble salto Lambda o escudo IAM. Las monedas, el avance y las rachas suman puntos.
+Juego de plataformas 2D en pixel art para el AWS Hackathon de Código Facilito. Cody recorre tres niveles con diez puertas AWS y un banco de quince preguntas. Cada puerta plantea cuatro respuestas y da 15 segundos para responder. Los aciertos activan puentes y conceden doble salto Lambda o escudo IAM. Las monedas, el avance y las rachas suman puntos.
 
 ## Jugar en local
 
@@ -15,7 +15,7 @@ Usa **A/D** o **←/→** para moverte y **Espacio**, **W** o **↑** para salta
 
 Sin `VITE_API_URL`, el ranking se guarda en el navegador. Para configurar una API, copia `frontend/.env.example` a `frontend/.env.local` y completa la URL base. Si vas a probar la API desde otro origen, configura ese origen en el parámetro `FrontendOrigin` de SAM.
 
-El Cody procedural se genera con Three.js a partir de `cody.png`. Para usar un modelo externo, crea `frontend/public/models/`, coloca allí `cody.glb` y reinicia Vite o recompila. El modelo debe tener el frente hacia `+X`. El juego lo centra, ajusta su altura, añade sombras y mantiene las animaciones del contenedor.
+La portada, la carga de cada nivel y la partida tienen pantallas independientes. Los sprites de Cody y la ilustración de portada se inspiran en `cody.png`. Canvas 2D dibuja los niveles a baja resolución y los amplía sin suavizar los píxeles.
 
 ## Compilar
 
