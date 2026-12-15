@@ -31,7 +31,7 @@ Los resultados quedan en `frontend/dist` y `backend/dist`. El backend se empaque
 
 Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stack `cody-cloud-jump`. El proyecto utiliza DynamoDB bajo demanda con límites de capacidad y limita las solicitudes públicas en API Gateway. Consulta AWS Settings → Billing para ver el uso del plan gratuito.
 
-1. Crea una aplicación web de despliegue manual en [Amplify Hosting](https://us-east-2.console.aws.amazon.com/amplify/apps) con la rama `main`. GitHub Actions enviará allí el ZIP compilado.
+1. Configura la rama `main` de la aplicación web en [Amplify Hosting](https://us-east-2.console.aws.amazon.com/amplify/apps). Para publicación automática, conecta el repositorio en Amplify y autoriza la aplicación de GitHub para este repositorio. Configura `AMPLIFY_MONOREPO_APP_ROOT=frontend` para que Amplify detecte `amplify.yml`. [Documentación de la conexión con GitHub](https://docs.aws.amazon.com/amplify/latest/userguide/setting-up-GitHub-access.html)
 2. Compila el backend y ejecuta SAM desde `backend/`. Cambia el ejemplo de `FrontendOrigin` por el origen HTTPS que asignó Amplify. En el stack existente, si actualizas el origen, envía la plantilla SAM nuevamente para regenerar CORS.
 
    ```sh
@@ -41,8 +41,8 @@ Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stac
    sam deploy --stack-name cody-cloud-jump --resolve-s3 --capabilities CAPABILITY_IAM --region us-east-2 --profile aws-dev --parameter-overrides FrontendOrigin=https://main.ejemplo.amplifyapp.com
    ```
 
-3. Despliega `backend/github-deploy.yaml` con CloudFormation y `CAPABILITY_NAMED_IAM`. Indica el ID de Amplify y la identidad del repositorio en OIDC. Usa `dueño@id/nombre@id` si el repositorio utiliza un identificador inmutable y `dueño/nombre` si usa el formato anterior. Activa `CreateProvider=true` al crear el proveedor OIDC por primera vez en el proyecto. El rol limita el acceso a la rama `main` del repositorio y a la rama correspondiente en Amplify. [Identidades OIDC de GitHub](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
-4. En GitHub Actions, configura `CODY_AMPLIFY_APP_ID`, `CODY_API_URL` y `CODY_AWS_ROLE_ARN` con el ID de Amplify y las salidas `ApiUrl` y `RoleArn` si publicas en otra instalación. El flujo `Publicar en AWS Amplify` se ejecuta al subir cambios del frontend a `main`. También puedes iniciarlo desde la pestaña Actions.
+3. Copia la salida `ApiUrl` del stack en la variable `VITE_API_URL` de Amplify para compilar la aplicación conectada a GitHub. GitHub Actions verifica la compilación del frontend y del backend al actualizar `main`.
+4. Para publicación manual, ejecuta `npm run build` dentro de `frontend/` con la misma variable `VITE_API_URL`. Comprime el contenido de `dist` y sube el ZIP a la rama `main` de Amplify.
 
 ## Ranking
 
