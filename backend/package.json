@@ -1,0 +1,19 @@
+{
+  "name": "cody-cloud-jump-ranking",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/handler.ts --bundle --platform=node --target=node20 --format=cjs --legal-comments=linked --outfile=dist/index.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.922.0",
+    "@aws-sdk/lib-dynamodb": "3.922.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.147",
+    "@types/node": "^20.19.0",
+    "esbuild": "^0.25.11",
+    "typescript": "^5.8.3"
+  }
+}
