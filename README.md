@@ -1,51 +1,45 @@
 # Cody Cloud Jump
 
-Juego de plataformas 2D en pixel art para el AWS Hackathon de Código Facilito. Cody recorre tres niveles con diez puertas AWS y un banco de quince preguntas. Cada puerta plantea cuatro respuestas y da 15 segundos para responder. Los aciertos activan puentes y conceden doble salto Lambda o escudo IAM. Las monedas, el avance y las rachas suman puntos.
+**Una aventura de plataformas en pixel art para aprender AWS jugando.**
 
-## Jugar en local
+Acompaña a Cody por un archipiélago de islas flotantes. Recoge monedas, supera los saltos y responde preguntas sobre Amazon Web Services para abrir el camino hacia la meta. El juego se creó para el **AWS Hackathon de Código Facilito** y se puede jugar en el navegador desde una computadora o un teléfono.
 
-Con Node.js 20 o superior, ejecuta desde la raíz del proyecto:
+[**Jugar Cody Cloud Jump**](https://main.d2fwnpz6mbw1xk.amplifyapp.com/)
 
-```sh
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
+<p align="center">
+  <img src="frontend/src/assets/sky-illustration.png" width="484" alt="Ilustración de Cody en pixel art sobre una isla flotante, rodeado de monedas y nubes">
+</p>
 
-Usa **A/D** o **←/→** para moverte y **Espacio**, **W** o **↑** para saltar. Los botones táctiles permiten mantener una dirección mientras saltas. Durante un quiz puedes responder con los botones o con las teclas **1–4**.
+## Cómo se juega
 
-Sin `VITE_API_URL`, el ranking se guarda en el navegador. Para configurar una API, copia `frontend/.env.example` a `frontend/.env.local` y completa la URL base. Si vas a probar la API desde otro origen, configura ese origen en el parámetro `FrontendOrigin` de SAM.
+1. **Explora las islas.** Empiezas con tres vidas. Salta entre plataformas y recoge monedas para mejorar tu puntaje.
+2. **Abre las puertas de AWS.** Cada desafío presenta cuatro opciones y te da **15 segundos** para responder. Un acierto abre el puente, suma puntos y te concede temporalmente el doble salto Lambda o el escudo IAM. Si fallas o se acaba el tiempo, pierdes una vida y puedes leer la explicación de la respuesta.
+3. **Llega a la meta.** Encadena aciertos para multiplicar tus puntos. Al terminar la partida puedes guardar tu resultado y compararlo en el **ranking global**. Si dos jugadores empatan en puntos, queda primero quien tardó menos.
 
-La portada, la carga de cada nivel y la partida tienen pantallas independientes. Los sprites de Cody y la ilustración de portada se inspiran en `cody.png`. Canvas 2D dibuja los niveles a baja resolución y los amplía sin suavizar los píxeles.
+En computadora, usa **A/D** o **←/→** para moverte y **Espacio**, **W** o **↑** para saltar. En el teléfono aparecen los controles táctiles. Puedes ajustar la música y los efectos por separado.
 
-## Compilar
+## Tres niveles
 
-```sh
-npm --prefix frontend run build
-npm --prefix backend ci
-npm --prefix backend run build
-```
+| Nivel | Qué vas a explorar |
+| --- | --- |
+| **1. Cómputo y Serverless** | Máquinas virtuales, funciones y contenedores mientras aprendes a abrir los primeros puentes. |
+| **2. Datos y Almacenamiento** | Almacenamiento de archivos y bases de datos, con plataformas móviles que ponen a prueba tus saltos. |
+| **3. Redes, Seguridad e IA** | Preguntas sobre redes, permisos e inteligencia artificial generativa en el recorrido final. |
 
-Los resultados quedan en `frontend/dist` y `backend/dist`. El backend se empaqueta con compatibilidad con Node.js 20 y se ejecuta en Node.js 22 en AWS Lambda. AWS retiró el soporte de Node.js 20 en abril de 2026. [Política de runtimes de AWS Lambda](https://docs.aws.amazon.com/lambda/latest/dg/runtime-support-policy.html)
+## El juego en imágenes
 
-## Publicar en AWS
+| Partida | Desafío de AWS |
+| --- | --- |
+| ![Cody junto a dos monedas y una puerta en el primer nivel](docs/capturas/partida.png) | ![Pregunta de AWS con cuatro opciones y un temporizador de 15 segundos](docs/capturas/pregunta.png) |
 
-Usa el perfil `aws-dev`, la región seleccionada `us-east-2` y el nombre de stack `cody-cloud-jump`. El proyecto utiliza DynamoDB bajo demanda con límites de capacidad y limita las solicitudes públicas en API Gateway. Consulta AWS Settings → Billing para ver el uso del plan gratuito.
+[Portada](docs/capturas/portada.png) · [Pantalla de carga](docs/capturas/carga.png) · [Partida en móvil](docs/capturas/partida-movil.png)
 
-1. Configura la rama `main` de la aplicación web en [Amplify Hosting](https://us-east-2.console.aws.amazon.com/amplify/apps). Para publicación automática, conecta el repositorio en Amplify y autoriza la aplicación de GitHub para este repositorio. Configura `AMPLIFY_MONOREPO_APP_ROOT=frontend` para que Amplify detecte `amplify.yml`. [Documentación de la conexión con GitHub](https://docs.aws.amazon.com/amplify/latest/userguide/setting-up-GitHub-access.html)
-2. Compila el backend y ejecuta SAM desde `backend/`. Cambia el ejemplo de `FrontendOrigin` por el origen HTTPS que asignó Amplify. En el stack existente, si actualizas el origen, envía la plantilla SAM nuevamente para regenerar CORS.
+## Servicios de AWS que hacen posible el juego
 
-   ```sh
-   npm ci
-   npm run build
-   sam build --template-file template.yaml
-   sam deploy --stack-name cody-cloud-jump --resolve-s3 --capabilities CAPABILITY_IAM --region us-east-2 --profile aws-dev --parameter-overrides FrontendOrigin=https://main.ejemplo.amplifyapp.com
-   ```
-
-3. Copia la salida `ApiUrl` del stack en la variable `VITE_API_URL` de Amplify para compilar la aplicación conectada a GitHub. GitHub Actions verifica la compilación del frontend y del backend al actualizar `main`.
-4. Para publicación manual, ejecuta `npm run build` dentro de `frontend/` con la misma variable `VITE_API_URL`. Comprime el contenido de `dist` y sube el ZIP a la rama `main` de Amplify.
-
-## Ranking
-
-`GET /ranking` devuelve hasta diez partidas. El índice `TopRanking` prioriza puntaje descendente y tiempo ascendente. El índice se actualiza de forma asíncrona.
-
-`POST /ranking` recibe `nombreJugador`, `puntaje`, `tiempoSegundos` y `nivelAlcanzado`. Lambda valida los valores, asigna la fecha y guarda la partida en `CodyCloudJumpRanking`. La cabecera opcional `Idempotency-Key` admite un UUID y permite reintentar un envío sin duplicarlo. El ranking público valida los datos enviados y el navegador calcula los puntajes.
+| Servicio | Su papel en el juego |
+| --- | --- |
+| **AWS Amplify Hosting** | Publica el juego para que se pueda jugar desde el navegador. |
+| **Amazon API Gateway** | Recibe las solicitudes para consultar el ranking y enviar nuevos puntajes. |
+| **AWS Lambda** | Revisa los resultados enviados y procesa las consultas del ranking. |
+| **Amazon DynamoDB** | Guarda los resultados que forman la clasificación global. |
+| **Amazon CloudWatch Logs** | Permite revisar el funcionamiento del ranking y diagnosticar errores. |
